@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""从 Tailscale 官方 DERP map 生成 Loon 规则文件。
+"""从 Tailscale 官方 DERP map 生成 Loon 规则订阅文件。
 
 用途：官方 DERP 节点的主机名（derp1f.tailscale.com 等）和 IP 会随时间变化，
-本脚本把它们转换成 Loon 规则，避免手工维护 93 个节点。
+本脚本把它们转换成 Loon 规则订阅，避免手工维护 93 个节点。
+
+生成的文件是规则订阅格式，不含策略列：策略由 Loon 配置的 [Remote Rule]
+段用 policy= 指定，因此同一份文件可被任意策略组使用。
 
 运行方法：
     python3 scripts/generate-rules.py                 # 生成 rules/ 下全部文件
@@ -26,6 +29,8 @@ DERPMAP_URL = "https://controlplane.tailscale.com/derpmap/default"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RULES_DIR = REPO_ROOT / "rules"
+REPO_URL = "https://github.com/Whisht/tailscale-loon-rules"
+AUTHOR = "Whisht"
 
 DERP_HOST_RE = re.compile(r"^derp\d+[a-z]*\.tailscale\.com$")
 
@@ -52,14 +57,24 @@ DIRECT_PORTS = [
     41641,
 ]
 
-HEADER = """# 由 scripts/generate-rules.py 生成，请勿手工编辑。
-# 生成时间：{generated_at}
-# 数据来源：{source}
-# 官方 DERP 节点：{node_count} 个，区域 {region_count} 个
-#
-# 用法：在 Loon 配置的 [Rule] 段，把对应文件的内容粘贴到现有规则之前。
-# 规则按从上到下首次匹配生效，顺序不可颠倒。
-"""
+
+def render_header(name: str, counts: dict[str, int]) -> list[str]:
+    """生成与 blackmatrix7 风格一致的订阅文件头。
+
+    不含策略列：策略由 Loon 配置的 [Remote Rule] 段用 policy= 指定。
+    """
+    total = sum(counts.values())
+    lines = [
+        f"# NAME: {name}",
+        f"# AUTHOR: {AUTHOR}",
+        f"# REPO: {REPO_URL}",
+        f"# SOURCE: {DERPMAP_URL}",
+    ]
+    lines.extend(
+        f"# {rule_type}: {count}" for rule_type, count in counts.items() if count
+    )
+    lines.append(f"# TOTAL: {total}")
+    return lines
 
 
 def fetch_derpmap(url: str, timeout: int = 30) -> dict:
@@ -95,44 +110,31 @@ def collect_nodes(derpmap: dict) -> tuple[list[str], list[str], list[str], int]:
     return sorted(hosts), sorted(ipv4), sorted(ipv6), len(regions)
 
 
-def render_derp_hosts(hosts: list[str], policy: str, region_count: int) -> str:
+def render_derp_hosts(hosts: list[str]) -> str:
     """生成官方 DERP 域名规则。
 
     官方主机名形如 derp1f.tailscale.com，其后缀是 tailscale.com 而非
     derp.tailscale.com，因此 DOMAIN-SUFFIX,derp.tailscale.com 匹配不到它们，
     必须逐条列出。
     """
-    lines = [
-        HEADER.format(
-            generated_at="见 Git 提交时间",
-            source=DERPMAP_URL,
-            node_count=len(hosts),
-            region_count=region_count,
-        ).rstrip(),
-        "",
-        "# 官方 DERP 节点走代理策略。",
-        f"# 把 {policy} 改成你配置里实际存在的策略名。",
-        "",
-    ]
-    lines.extend(f"DOMAIN,{host},{policy}" for host in hosts)
+    lines = render_header("Tailscale DERP Hosts", {"DOMAIN": len(hosts)})
+    lines.extend(f"DOMAIN,{host}" for host in hosts)
     lines.append("")
     return "\n".join(lines)
 
 
-def render_derp_ips(ipv4: list[str], ipv6: list[str], policy: str) -> str:
+def render_derp_ips(ipv4: list[str], ipv6: list[str]) -> str:
     """生成官方 DERP IP 规则。
 
     仅在 Loon 未做 DNS 解析或客户端直接按 IP 拨号时才会命中，
     因此与域名规则并存，作为兜底。
     """
-    lines = [
-        "# 官方 DERP 节点 IP 兜底规则。",
-        "# 客户端正常情况下按域名连接；这些规则只在 DNS 解析被绕过时生效。",
-        f"# 把 {policy} 改成你配置里实际存在的策略名。",
-        "",
-    ]
-    lines.extend(f"IP-CIDR,{ip}/32,{policy},no-resolve" for ip in ipv4)
-    lines.extend(f"IP-CIDR6,{ip}/128,{policy},no-resolve" for ip in ipv6)
+    lines = render_header(
+        "Tailscale DERP IPs",
+        {"IP-CIDR": len(ipv4), "IP-CIDR6": len(ipv6)},
+    )
+    lines.extend(f"IP-CIDR,{ip}/32,no-resolve" for ip in ipv4)
+    lines.extend(f"IP-CIDR6,{ip}/128,no-resolve" for ip in ipv6)
     lines.append("")
     return "\n".join(lines)
 
@@ -143,48 +145,40 @@ def render_direct() -> str:
     控制面走代理会导致节点掉线或登录异常；Tailscale 内网地址段和
     STUN、打洞端口被代理接管会导致设备间通信中断。
     """
-    lines = [
-        "# 必须直连的规则。顺序上应放在官方 DERP 规则之前。",
-        "",
-        "# 控制面与基础服务：走代理会导致节点掉线或登录异常。",
-    ]
-    lines.extend(f"DOMAIN,{domain},DIRECT" for domain in DIRECT_DOMAINS)
-    lines.append("")
-    lines.append("# tailnet 内部域名。")
-    lines.extend(f"DOMAIN-SUFFIX,{suffix},DIRECT" for suffix in DIRECT_SUFFIXES)
-    lines.append("")
-    lines.append("# Tailscale 内网地址段：被代理接管会导致设备间通信中断。")
+    counts = {
+        "DOMAIN": len(DIRECT_DOMAINS),
+        "DOMAIN-SUFFIX": len(DIRECT_SUFFIXES),
+        "IP-CIDR": sum(1 for cidr in DIRECT_CIDRS if ":" not in cidr),
+        "IP-CIDR6": sum(1 for cidr in DIRECT_CIDRS if ":" in cidr),
+        "DST-PORT": len(DIRECT_PORTS),
+    }
+    lines = render_header("Tailscale Direct", counts)
+    lines.extend(f"DOMAIN,{domain}" for domain in DIRECT_DOMAINS)
+    lines.extend(f"DOMAIN-SUFFIX,{suffix}" for suffix in DIRECT_SUFFIXES)
     for cidr in DIRECT_CIDRS:
         rule = "IP-CIDR6" if ":" in cidr else "IP-CIDR"
-        lines.append(f"{rule},{cidr},DIRECT,no-resolve")
-    lines.append("")
-    lines.append("# STUN 与打洞端口：UDP 不走代理，走代理只会让打洞失败。")
-    lines.extend(f"DST-PORT,{port},DIRECT" for port in DIRECT_PORTS)
+        lines.append(f"{rule},{cidr},no-resolve")
+    lines.extend(f"DST-PORT,{port}" for port in DIRECT_PORTS)
     lines.append("")
     return "\n".join(lines)
 
 
-def build_outputs(policy: str) -> dict[str, str]:
+def build_outputs() -> dict[str, str]:
     """生成全部规则文件内容。"""
     derpmap = fetch_derpmap(DERPMAP_URL)
-    hosts, ipv4, ipv6, region_count = collect_nodes(derpmap)
+    hosts, ipv4, ipv6, _ = collect_nodes(derpmap)
     if not hosts:
         raise SystemExit("未解析到任何官方 DERP 节点，DERP map 结构可能已变化")
 
     return {
         "tailscale-direct.list": render_direct(),
-        "tailscale-derp-hosts.list": render_derp_hosts(hosts, policy, region_count),
-        "tailscale-derp-ips.list": render_derp_ips(ipv4, ipv6, policy),
+        "tailscale-derp-hosts.list": render_derp_hosts(hosts),
+        "tailscale-derp-ips.list": render_derp_ips(ipv4, ipv6),
     }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--policy",
-        default="HK",
-        help="官方 DERP 使用的 Loon 策略名，默认 HK",
-    )
     parser.add_argument(
         "--check",
         action="store_true",
@@ -193,7 +187,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        outputs = build_outputs(args.policy)
+        outputs = build_outputs()
     except urllib.error.URLError as error:
         print(f"下载 DERP map 失败：{error}", file=sys.stderr)
         return 1

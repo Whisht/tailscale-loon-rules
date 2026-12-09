@@ -22,7 +22,7 @@ jobs:
       # runner 已预装 Python 3，脚本只用标准库，无需 setup-python。
       - name: 生成并提交
         run: |
-          python3 scripts/generate-rules.py --policy HK
+          python3 scripts/generate-rules.py
           if git diff --quiet -- rules; then
             echo "规则无变化，跳过提交。"
             exit 0

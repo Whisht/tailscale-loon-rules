@@ -1,6 +1,6 @@
 # tailscale-loon-rules
 
-让 Tailscale 的官方 DERP 中继走 Loon 代理，同时保证控制面、STUN 和打洞流量直连的 Loon 规则集。
+让 Tailscale 的官方 DERP 中继走 Loon 代理，同时保证控制面、STUN 和打洞流量直连的 Loon 规则订阅。
 
 ## 解决什么问题
 
@@ -8,43 +8,36 @@ Tailscale 客户端连官方 DERP 用 TCP 443，STUN 打洞用 UDP 3478。在需
 境下，把 DERP 流量交给代理可以显著降低延迟；但控制面、STUN 和 Tailscale 内网地址段一旦被代理
 接管，会出现节点掉线、登录异常、设备间通信中断。
 
-本仓库把这些规则分成三个文件，并提供脚本从官方 DERP map 自动生成节点列表。
+本仓库把这些规则分成三个订阅文件，并提供脚本从官方 DERP map 自动生成节点列表。
 
 ## 规则文件
 
-| 文件 | 作用 | 策略 |
-| --- | --- | --- |
-| `rules/tailscale-direct.list` | 控制面、tailnet 域名、内网地址段、STUN 与打洞端口 | `DIRECT` |
-| `rules/tailscale-derp-hosts.list` | 官方 DERP 节点域名（93 个） | 代理策略 |
-| `rules/tailscale-derp-ips.list` | 官方 DERP 节点 IP 兜底（93 个） | 代理策略 |
+| 文件 | 作用 |
+| --- | --- |
+| `rules/tailscale-direct.list` | 控制面、tailnet 域名、内网地址段、STUN 与打洞端口 |
+| `rules/tailscale-derp-hosts.list` | 官方 DERP 节点域名（93 个） |
+| `rules/tailscale-derp-ips.list` | 官方 DERP 节点 IP 兜底（93 个 IPv4 + 93 个 IPv6） |
 
 `rules/tailscale-custom-derp.list` 是自建中继的示例，需要你按实际情况修改。
 
 ## 使用方法
 
-在 Loon 配置的 `[Rule]` 段，把三个文件的内容按下列顺序粘贴到现有规则**之前**。Loon 按从上到下
-首次匹配生效，顺序不可颠倒。
+规则文件是订阅格式，**不含策略列**。策略在 Loon 配置的 `[Remote Rule]` 段用 `policy=` 指定，
+因此同一份文件可配合任意策略组使用，你也可以随时改策略而不需要动仓库。
 
 ```
-[Rule]
-# 1. 必须直连的规则（含控制面）
-<粘贴 rules/tailscale-direct.list 的规则行>
-
-# 2. 自建中继（按需）
-<粘贴 rules/tailscale-custom-derp.list 的规则行>
-
-# 3. 官方 DERP 走代理
-<粘贴 rules/tailscale-derp-hosts.list 的规则行>
-
-# 4. 官方 DERP IP 兜底
-<粘贴 rules/tailscale-derp-ips.list 的规则行>
-
-# 5. 你原有的规则
-GEOIP,cn,DIRECT
-FINAL,HK
+[Remote Rule]
+https://raw.githubusercontent.com/Whisht/tailscale-loon-rules/main/rules/tailscale-direct.list, policy=DIRECT, tag=TailscaleDirect, enabled=true
+https://raw.githubusercontent.com/Whisht/tailscale-loon-rules/main/rules/tailscale-derp-hosts.list, policy=Available, tag=TailscaleDERP, enabled=true
+https://raw.githubusercontent.com/Whisht/tailscale-loon-rules/main/rules/tailscale-derp-ips.list, policy=Available, tag=TailscaleDERPIP, enabled=true
 ```
 
-生成文件里的策略名默认是 `HK`，请全局替换成你配置中实际存在的策略名。
+`policy=` 按你的实际情况改：
+
+- `tailscale-direct.list` 用 `DIRECT`，保证控制面和打洞流量直连
+- 两个 DERP 文件用你的代理策略组，例如 `Available`、`HK`
+
+自建中继在 `[Remote Rule]` 里同样用订阅方式添加，参考 `rules/tailscale-custom-derp.list`。
 
 ## 一个容易踩的坑
 
@@ -53,10 +46,10 @@ FINAL,HK
 
 ```
 # 错误：匹配不到任何官方 DERP 节点
-DOMAIN-SUFFIX,derp.tailscale.com,HK
+DOMAIN-SUFFIX,derp.tailscale.com
 
 # 正确：逐条列出
-DOMAIN,derp1f.tailscale.com,HK
+DOMAIN,derp1f.tailscale.com
 ```
 
 `derp.tailscale.com` 只是 derper 的 `--hostname` 默认占位值，不是真实节点域名。
@@ -81,7 +74,7 @@ DOMAIN,derp1f.tailscale.com,HK
 
 ```
 # 生成规则
-python3 scripts/generate-rules.py --policy HK
+python3 scripts/generate-rules.py
 
 # 只校验，不写文件
 python3 scripts/generate-rules.py --check

@@ -1,19 +1,14 @@
 # 自建 DERP 中继规则示例。
 #
 # 本文件不由脚本生成，需要你按实际情况修改后使用。
-# 放在 tailscale-direct.list 之后、官方 DERP 规则之前。
+# 同样采用订阅格式：不含策略列，策略由 [Remote Rule] 的 policy= 指定。
 #
-# 策略选择：
-#   DIRECT  中继可直连时使用（延迟最低）
-#   <策略名> 中继需要经代理链才能访问时使用
+# 示例一：可直连的中继。订阅时用 policy=DIRECT。
+# 把域名和 IP 换成你中继的实际值。
+DOMAIN,derp.example.com
+IP-CIDR,203.0.113.10/32,no-resolve
 
-# 示例一：阿里云中继，直连。
-# 把 IP 换成你中继的公网 IP；域名规则用于证书校验和 SNI。
-DOMAIN,derp.example.com,DIRECT
-IP-CIDR,203.0.113.10/32,DIRECT,no-resolve
-
-# 示例二：需要经代理链访问的中继。
-# 把 PROXY_CHAIN 换成你配置里实际存在的策略名。
+# 示例二：需要经代理链访问的中继。订阅时用 policy=<你的代理链策略名>。
 # 不要给走代理的中继写 IPv4 规则：客户端用 CONNECT 隧道按域名连接，
 # 填 IP 反而可能因证书域名不匹配或代理 DNS 解析问题导致失败。
-# DOMAIN,derp2.example.com,PROXY_CHAIN
+# DOMAIN,derp2.example.com
