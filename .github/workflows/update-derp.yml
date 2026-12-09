@@ -23,12 +23,12 @@ jobs:
       - name: 生成并提交
         run: |
           python3 scripts/generate-rules.py
-          if git diff --quiet -- rules; then
+          if git diff --quiet -- rules surge; then
             echo "规则无变化，跳过提交。"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add rules
+          git add rules surge
           git commit -m "chore(rules): 同步官方 DERP 节点"
           git push

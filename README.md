@@ -17,6 +17,7 @@ Tailscale 客户端连官方 DERP 用 TCP 443，STUN 打洞用 UDP 3478。在需
 | `rules/tailscale-direct.list` | 控制面、tailnet 域名、内网地址段、STUN 与打洞端口 |
 | `rules/tailscale-derp-hosts.list` | 官方 DERP 节点域名（93 个） |
 | `rules/tailscale-derp-ips.list` | 官方 DERP 节点 IP 兜底（93 个 IPv4 + 93 个 IPv6） |
+| `surge/Tailscale.sgmodule` | Surge / Shadowrocket 模块，同一份规则 |
 
 `rules/tailscale-custom-derp.list` 是自建中继的示例，需要你按实际情况修改。
 
@@ -38,6 +39,26 @@ https://raw.githubusercontent.com/Whisht/tailscale-loon-rules/main/rules/tailsca
 - 两个 DERP 文件用你的代理策略组，例如 `Available`、`HK`
 
 自建中继在 `[Remote Rule]` 里同样用订阅方式添加，参考 `rules/tailscale-custom-derp.list`。
+
+## Surge 与 Shadowrocket
+
+`surge/Tailscale.sgmodule` 是同一套规则的模块版本，Surge 和 Shadowrocket 通用（两者规则语法
+同源）。
+
+安装方式：把文件内容粘贴到 Surge 的「模块」或 Shadowrocket 的「配置 → 模块」里，或用 URL
+引用：
+
+```
+https://raw.githubusercontent.com/Whisht/tailscale-loon-rules/main/surge/Tailscale.sgmodule
+```
+
+与 Loon 订阅的两点差别：
+
+- **策略写在规则行里**。模块规则可以引用 profile 中已存在的策略，默认用内置 `PROXY`，请改成
+  你自己的策略组名。
+- **规则只能插入到顶部**。Surge 官方文档明确说明模块的规则行只能插入到规则列表顶部，因此
+  直连规则必须写在 DERP 规则之前，否则控制面会被后面的 `PROXY` 抢先匹配。文件里已按此顺序
+  排列。
 
 ## 一个容易踩的坑
 

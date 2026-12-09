@@ -32,6 +32,10 @@ RULES_DIR = REPO_ROOT / "rules"
 REPO_URL = "https://github.com/Whisht/tailscale-loon-rules"
 AUTHOR = "Whisht"
 
+# Surge 与 Shadowrocket 的模块文件。两者规则语法同源，共用一份内容。
+MODULE_PATH = REPO_ROOT / "surge" / "Tailscale.sgmodule"
+MODULE_POLICY = "PROXY"
+
 DERP_HOST_RE = re.compile(r"^derp\d+[a-z]*\.tailscale\.com$")
 
 DIRECT_DOMAINS = [
@@ -163,18 +167,72 @@ def render_direct() -> str:
     return "\n".join(lines)
 
 
-def build_outputs() -> dict[str, str]:
-    """生成全部规则文件内容。"""
+def render_module(hosts: list[str], ipv4: list[str], ipv6: list[str]) -> str:
+    """生成 Surge / Shadowrocket 模块。
+
+    与 Loon 订阅的差别：
+    - 模块规则只能插入到规则列表顶部，因此直连规则必须写在 DERP 规则之前，
+      否则控制面会被后面的 PROXY 规则抢先匹配。
+    - Surge 模块的规则可以引用 profile 中已存在的策略，策略名可由用户改成
+      自己的策略组；这里用内置的 PROXY 作默认值。
+    - Shadowrocket 使用同一套规则语法，可直接复用本文件。
+    """
+    lines = [
+        "#!name=Tailscale 规则",
+        "#!desc=官方 DERP 中继走代理，控制面、STUN 与打洞流量直连。"
+        "解决代理与 Tailscale 共存时控制面掉线、设备间通信中断的问题。",
+        f"#!author={AUTHOR}",
+        f"#!homepage={REPO_URL}",
+        "",
+        "# 本文件由 scripts/generate-rules.py 生成，请勿手工编辑。",
+        "# 规则只能插入到规则列表顶部，顺序不可颠倒：",
+        "#   先直连（控制面、STUN、打洞），后 DERP（走代理）。",
+        "# 把 PROXY 改成你 profile 里实际存在的策略组名。",
+        "",
+        "[Rule]",
+        "# 控制面与基础服务：走代理会导致节点掉线或登录异常。",
+    ]
+    lines.extend(f"DOMAIN,{domain},DIRECT" for domain in DIRECT_DOMAINS)
+    lines.append("")
+    lines.append("# tailnet 内部域名。")
+    lines.extend(f"DOMAIN-SUFFIX,{suffix},DIRECT" for suffix in DIRECT_SUFFIXES)
+    lines.append("")
+    lines.append("# Tailscale 内网地址段：被代理接管会导致设备间通信中断。")
+    for cidr in DIRECT_CIDRS:
+        rule = "IP-CIDR6" if ":" in cidr else "IP-CIDR"
+        lines.append(f"{rule},{cidr},DIRECT,no-resolve")
+    lines.append("")
+    lines.append("# STUN 与打洞端口：UDP 不走代理，走代理只会让打洞失败。")
+    lines.extend(f"DST-PORT,{port},DIRECT" for port in DIRECT_PORTS)
+    lines.append("")
+    lines.append("# 官方 DERP 节点走代理。")
+    lines.append(
+        "# 官方主机名形如 derp1f.tailscale.com，后缀是 tailscale.com 而非 "
+        "derp.tailscale.com，"
+    )
+    lines.append("# 因此 DOMAIN-SUFFIX,derp.tailscale.com 匹配不到任何真实节点。")
+    lines.extend(f"DOMAIN,{host},{MODULE_POLICY}" for host in hosts)
+    lines.append("")
+    lines.append("# 官方 DERP 节点 IP 兜底：仅在 DNS 解析被绕过时命中。")
+    lines.extend(f"IP-CIDR,{ip}/32,{MODULE_POLICY},no-resolve" for ip in ipv4)
+    lines.extend(f"IP-CIDR6,{ip}/128,{MODULE_POLICY},no-resolve" for ip in ipv6)
+    lines.append("")
+    return "\n".join(lines)
+
+
+def build_outputs() -> tuple[dict[str, str], str]:
+    """生成全部规则文件内容和 Surge/Shadowrocket 模块内容。"""
     derpmap = fetch_derpmap(DERPMAP_URL)
     hosts, ipv4, ipv6, _ = collect_nodes(derpmap)
     if not hosts:
         raise SystemExit("未解析到任何官方 DERP 节点，DERP map 结构可能已变化")
 
-    return {
+    outputs = {
         "tailscale-direct.list": render_direct(),
         "tailscale-derp-hosts.list": render_derp_hosts(hosts),
         "tailscale-derp-ips.list": render_derp_ips(ipv4, ipv6),
     }
+    return outputs, render_module(hosts, ipv4, ipv6)
 
 
 def main() -> int:
@@ -187,7 +245,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        outputs = build_outputs()
+        outputs, module = build_outputs()
     except urllib.error.URLError as error:
         print(f"下载 DERP map 失败：{error}", file=sys.stderr)
         return 1
@@ -204,6 +262,16 @@ def main() -> int:
             continue
         path.write_text(content, encoding="utf-8")
         print(f"已生成 {path.relative_to(REPO_ROOT)}")
+
+    if args.check:
+        current = MODULE_PATH.read_text(encoding="utf-8") if MODULE_PATH.exists() else ""
+        if current != module:
+            print(f"需要更新：{MODULE_PATH}", file=sys.stderr)
+            stale = True
+    else:
+        MODULE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        MODULE_PATH.write_text(module, encoding="utf-8")
+        print(f"已生成 {MODULE_PATH.relative_to(REPO_ROOT)}")
 
     if args.check and stale:
         print("规则文件与官方 DERP map 不一致，请运行生成脚本。", file=sys.stderr)
