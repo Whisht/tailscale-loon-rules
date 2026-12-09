@@ -114,29 +114,22 @@ def collect_nodes(derpmap: dict) -> tuple[list[str], list[str], list[str], int]:
     return sorted(hosts), sorted(ipv4), sorted(ipv6), len(regions)
 
 
-def render_derp_hosts(hosts: list[str]) -> str:
-    """生成官方 DERP 域名规则。
+def render_derp(hosts: list[str], ipv4: list[str], ipv6: list[str]) -> str:
+    """生成官方 DERP 规则，域名与 IP 合并在一个文件。
+
+    域名规则必须排在 IP 规则之前：域名规则不带 no-resolve，会触发 DNS 解析；
+    IP 规则带 no-resolve，只在 DNS 解析被绕过或客户端直接按 IP 拨号时命中，
+    因此作为兜底。两者策略相同，合并后只需订阅一次。
 
     官方主机名形如 derp1f.tailscale.com，其后缀是 tailscale.com 而非
     derp.tailscale.com，因此 DOMAIN-SUFFIX,derp.tailscale.com 匹配不到它们，
     必须逐条列出。
     """
-    lines = render_header("Tailscale DERP Hosts", {"DOMAIN": len(hosts)})
-    lines.extend(f"DOMAIN,{host}" for host in hosts)
-    lines.append("")
-    return "\n".join(lines)
-
-
-def render_derp_ips(ipv4: list[str], ipv6: list[str]) -> str:
-    """生成官方 DERP IP 规则。
-
-    仅在 Loon 未做 DNS 解析或客户端直接按 IP 拨号时才会命中，
-    因此与域名规则并存，作为兜底。
-    """
     lines = render_header(
-        "Tailscale DERP IPs",
-        {"IP-CIDR": len(ipv4), "IP-CIDR6": len(ipv6)},
+        "Tailscale DERP",
+        {"DOMAIN": len(hosts), "IP-CIDR": len(ipv4), "IP-CIDR6": len(ipv6)},
     )
+    lines.extend(f"DOMAIN,{host}" for host in hosts)
     lines.extend(f"IP-CIDR,{ip}/32,no-resolve" for ip in ipv4)
     lines.extend(f"IP-CIDR6,{ip}/128,no-resolve" for ip in ipv6)
     lines.append("")
@@ -229,8 +222,7 @@ def build_outputs() -> tuple[dict[str, str], str]:
 
     outputs = {
         "tailscale-direct.list": render_direct(),
-        "tailscale-derp-hosts.list": render_derp_hosts(hosts),
-        "tailscale-derp-ips.list": render_derp_ips(ipv4, ipv6),
+        "tailscale-derp.list": render_derp(hosts, ipv4, ipv6),
     }
     return outputs, render_module(hosts, ipv4, ipv6)
 

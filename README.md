@@ -15,8 +15,7 @@ Tailscale 客户端连官方 DERP 用 TCP 443，STUN 打洞用 UDP 3478。在需
 | 文件 | 作用 |
 | --- | --- |
 | `rules/tailscale-direct.list` | 控制面、tailnet 域名、内网地址段、STUN 与打洞端口 |
-| `rules/tailscale-derp-hosts.list` | 官方 DERP 节点域名（93 个） |
-| `rules/tailscale-derp-ips.list` | 官方 DERP 节点 IP 兜底（93 个 IPv4 + 93 个 IPv6） |
+| `rules/tailscale-derp.list` | 官方 DERP 节点域名（93 个）与 IP 兜底（93 个 IPv4 + 93 个 IPv6） |
 | `surge/Tailscale.sgmodule` | Surge / Shadowrocket 模块，同一份规则 |
 
 `rules/tailscale-custom-derp.list` 是自建中继的示例，需要你按实际情况修改。
@@ -29,16 +28,19 @@ Tailscale 客户端连官方 DERP 用 TCP 443，STUN 打洞用 UDP 3478。在需
 ```
 [Remote Rule]
 https://raw.githubusercontent.com/Whisht/tailscale-loon-rules/main/rules/tailscale-direct.list, policy=DIRECT, tag=TailscaleDirect, enabled=true
-https://raw.githubusercontent.com/Whisht/tailscale-loon-rules/main/rules/tailscale-derp-hosts.list, policy=Available, tag=TailscaleDERP, enabled=true
-https://raw.githubusercontent.com/Whisht/tailscale-loon-rules/main/rules/tailscale-derp-ips.list, policy=Available, tag=TailscaleDERPIP, enabled=true
+https://raw.githubusercontent.com/Whisht/tailscale-loon-rules/main/rules/tailscale-derp.list, policy=Available, tag=TailscaleDERP, enabled=true
 ```
 
 `policy=` 按你的实际情况改：
 
 - `tailscale-direct.list` 用 `DIRECT`，保证控制面和打洞流量直连
-- 两个 DERP 文件用你的代理策略组，例如 `Available`、`HK`
+- `tailscale-derp.list` 用你的代理策略组，例如 `Available`、`HK`
 
 自建中继在 `[Remote Rule]` 里同样用订阅方式添加，参考 `rules/tailscale-custom-derp.list`。
+
+`tailscale-derp.list` 内部域名规则排在 IP 规则之前：域名规则不带 `no-resolve` 会触发 DNS 解析，
+IP 规则带 `no-resolve` 只在解析被绕过时兜底。合并成一个文件后，这个顺序固定在文件内，不依赖
+订阅时的书写顺序。
 
 ## Surge 与 Shadowrocket
 
