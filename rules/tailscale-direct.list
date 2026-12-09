@@ -1,0 +1,20 @@
+# 必须直连的规则。顺序上应放在官方 DERP 规则之前。
+
+# 控制面与基础服务：走代理会导致节点掉线或登录异常。
+DOMAIN,controlplane.tailscale.com,DIRECT
+DOMAIN,login.tailscale.com,DIRECT
+DOMAIN,api.tailscale.com,DIRECT
+DOMAIN,pkgs.tailscale.com,DIRECT
+DOMAIN,log.tailscale.com,DIRECT
+DOMAIN,derp.tailscale.com,DIRECT
+
+# tailnet 内部域名。
+DOMAIN-SUFFIX,ts.net,DIRECT
+
+# Tailscale 内网地址段：被代理接管会导致设备间通信中断。
+IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve
+
+# STUN 与打洞端口：UDP 不走代理，走代理只会让打洞失败。
+DST-PORT,3478,DIRECT
+DST-PORT,41641,DIRECT
