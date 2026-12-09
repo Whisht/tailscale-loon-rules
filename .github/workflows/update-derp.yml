@@ -17,19 +17,12 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - name: 检出仓库
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: 安装 Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: 生成规则
-        run: python3 scripts/generate-rules.py --policy HK
-
-      - name: 提交变更
+      # runner 已预装 Python 3，脚本只用标准库，无需 setup-python。
+      - name: 生成并提交
         run: |
+          python3 scripts/generate-rules.py --policy HK
           if git diff --quiet -- rules; then
             echo "规则无变化，跳过提交。"
             exit 0
